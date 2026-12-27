@@ -1,0 +1,36 @@
+--- a/app/src/main/java/io/heckel/ntfy/app/Application.kt
++++ b/app/src/main/java/io/heckel/ntfy/app/Application.kt
+@@ -26,9 +26,10 @@
+ 
+     override fun onCreate() {
+         super.onCreate()
+-        if (repository.getDynamicColorsEnabled()) {
+-            DynamicColors.applyToActivitiesIfAvailable(this)
+-        }
++        // [自定义] 关闭动态颜色，锁定浅色主题
++        // if (repository.getDynamicColorsEnabled()) {
++        //     DynamicColors.applyToActivitiesIfAvailable(this)
++        // }
+ 
+         // Apply the persisted dark mode setting before any Activity is created. Activities
+         // can be cold-started from entry points that never run MainActivity, e.g. tapping a
+@@ -36,7 +37,7 @@
+         // If the mode is only applied in MainActivity, such an activity inflates with the
+         // system-default (light) theme while adapter colors (which read the setting from the
+         // Repository directly) render dark, resulting in a half-light/half-dark UI.
+-        AppCompatDelegate.setDefaultNightMode(repository.getDarkMode())
++        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO) // [自定义] 强制浅色
+ 
+         registerNetworkCallback()
+     }
+--- a/app/src/main/java/io/heckel/ntfy/db/Repository.kt
++++ b/app/src/main/java/io/heckel/ntfy/db/Repository.kt
+@@ -342,7 +342,7 @@
+     }
+ 
+     fun getDarkMode(): Int {
+-        return sharedPrefs.getInt(SHARED_PREFS_DARK_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
++        return AppCompatDelegate.MODE_NIGHT_NO // [自定义] 锁定浅色，忽略系统与用户设置
+     }
+ 
+     fun setDynamicColorsEnabled(enabled: Boolean) {
