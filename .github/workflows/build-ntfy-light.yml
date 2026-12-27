@@ -7,11 +7,6 @@ on:
         description: 'ntfy 通知主题（留空用默认构建主题）'
         required: false
         default: ''
-      notify_install:
-        description: '是否发送带安装按钮的通知'
-        type: boolean
-        required: false
-        default: false
 
 permissions:
   contents: write
@@ -28,7 +23,6 @@ jobs:
       KEYALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       KEYPASS: ${{ secrets.ANDROID_KEY_PASS }}
       NTFY_TOPIC: ${{ github.event.inputs.notify_topic || secrets.NTFY_BUILD_TOPIC }}
-      NOTIFY_INSTALL: ${{ github.event.inputs.notify_install }}
     steps:
       - name: Checkout build configs
         uses: actions/checkout@v4
@@ -54,8 +48,7 @@ jobs:
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses >/dev/null 2>&1 || true
-          "$SDKM" --list | grep -i "platforms;android-3" || true
-          "$SDKM" "platforms;android-37" || true
+          "$SDKM" "platforms;android-37.0"
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
