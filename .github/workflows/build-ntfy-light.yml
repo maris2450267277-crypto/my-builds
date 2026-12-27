@@ -1,0 +1,129 @@
+name: Build ntfy (强制浅色版)
+
+on:
+  workflow_dispatch:
+    inputs:
+      notify_topic:
+        description: 'ntfy 通知主题（留空用默认构建主题）'
+        required: false
+        default: ''
+      notify_install:
+        description: '是否发送带安装按钮的通知'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ntfy-light
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      STOREPASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+      KEYALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      KEYPASS: ${{ secrets.ANDROID_KEY_PASS }}
+      NTFY_TOPIC: ${{ github.event.inputs.notify_topic || secrets.NTFY_BUILD_TOPIC }}
+      NOTIFY_INSTALL: ${{ github.event.inputs.notify_install }}
+    steps:
+      - name: Checkout build configs
+        uses: actions/checkout@v4
+
+      - name: Checkout upstream ntfy-android
+        uses: actions/checkout@v4
+        with:
+          repository: binwiederhier/ntfy-android
+          ref: main
+          path: src
+
+      - name: Apply custom patch
+        working-directory: src
+        run: git apply --verbose ../patches/ntfy-light.patch
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install compileSdk 37
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-37"
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare signing keystore
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > keystore.p12
+          keytool -importkeystore -noprompt \
+            -srckeystore keystore.p12 -srcstoretype PKCS12 -srcstorepass "$STOREPASS" \
+            -destkeystore keystore.jks -deststoretype JKS -deststorepass "$STOREPASS" \
+            -destkeypass "$KEYPASS" -alias "$KEYALIAS"
+          mkdir -p src/.signing
+          cat > src/.signing/keystore.properties <<EOF
+          storeFile=../keystore.jks
+          storePassword=$STOREPASS
+          keyAlias=$KEYALIAS
+          keyPassword=$KEYPASS
+          EOF
+
+      - name: Build signed F-Droid APK
+        working-directory: src
+        run: chmod +x gradlew && ./gradlew assembleFdroidRelease --no-daemon
+
+      - name: Collect APK
+        run: |
+          APK=src/app/build/outputs/apk/fdroid/release/app-fdroid-release.apk
+          test -s "$APK"
+          cp "$APK" ntfy-light-signed.apk
+          ls -lh ntfy-light-signed.apk
+          echo "SHA256: $(sha256sum ntfy-light-signed.apk | cut -d' ' -f1)"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="ntfy-light-$(date +%Y%m%d-%H%M)"
+          gh release create "$TAG" ntfy-light-signed.apk \
+            --repo "${{ github.repository }}" \
+            --title "ntfy 强制浅色版 ($TAG)" \
+            --notes "基于 binwiederhier/ntfy-android main 分支，仅修改 Application.kt / Repository.kt 锁定浅色主题。首次安装需先卸载官方版（签名不同）。"
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+
+      - name: Notify ntfy
+        if: env.NTFY_TOPIC != ''
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          tag = os.environ["RELEASE_TAG"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          url = f"https://github.com/{repo}/releases/download/{tag}/ntfy-light-signed.apk"
+          body = {
+              "topic": os.environ["NTFY_TOPIC"],
+              "title": "📱 ntfy 强制浅色版已编译",
+              "message": (
+                  "**自编译浅色版已就绪**\n\n"
+                  "点了下方按钮会下载 APK；**首次安装前需先卸载官方 ntfy**（签名不同无法覆盖），"
+                  "装完请重新订阅 3 个主题并设好后台保活。\n\n"
+                  "以后同签名版本可直接覆盖升级。"
+              ),
+              "priority": 5,
+              "tags": ["android", "download"],
+              "click": url,
+              "markdown": True,
+              "actions": [{"action": "view", "label": "下载浅色版 APK", "url": url, "clear": False}],
+          }
+          req = urllib.request.Request("https://ntfy.sh/", data=json.dumps(body).encode(),
+              headers={"Content-Type": "application/json"}, method="POST")
+          with urllib.request.urlopen(req, timeout=25) as r:
+              print("ntfy HTTP", r.status, url)
+          PY
