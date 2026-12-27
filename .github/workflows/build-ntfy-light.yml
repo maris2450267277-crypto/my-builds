@@ -54,7 +54,8 @@ jobs:
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses >/dev/null 2>&1 || true
-          "$SDKM" "platforms;android-37"
+          "$SDKM" --list | grep -i "platforms;android-3" || true
+          "$SDKM" "platforms;android-37" || true
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
